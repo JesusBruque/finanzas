@@ -1,0 +1,212 @@
+﻿<main class="shell">
+  <header class="hero card reveal-1">
+    <div class="hero-top">
+      <div>
+        <p class="eyebrow">Plan mensual</p>
+        <h1>{{ title }}</h1>
+      </div>
+      <button type="button" class="ghost" (click)="openConfig()">Configuracion</button>
+    </div>
+
+    <p class="subtitle">Presupuesto por porcentajes con seguimiento real de gastos.</p>
+    <p class="periodo">Ciclo actual: {{ periodStart | date: 'dd/MM/yyyy' }} - {{ periodEnd | date: 'dd/MM/yyyy' }}</p>
+
+    <div class="hero-visual">
+      <div class="allocation-chart" [style.background]="allocationChartStyle">
+        <div class="allocation-chart__center">
+          <span>Total</span>
+          <strong>{{ formatMoney(totalIncome) }}</strong>
+        </div>
+      </div>
+
+      <div class="allocation-legend">
+        @for (item of categoryOverview; track item.name) {
+          <div class="legend-item">
+            <span class="legend-dot" [style.background]="item.color"></span>
+            <div>
+              <strong>{{ item.name }}</strong>
+              <p>{{ formatPercent(item.percentage) }}</p>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+
+    <div class="kpi-row">
+      <article>
+        <span>Nomina Jesus</span>
+        <strong>{{ formatMoney(salaryJesus) }}</strong>
+      </article>
+      <article>
+        <span>Nomina Alba</span>
+        <strong>{{ formatMoney(salaryAlba) }}</strong>
+      </article>
+      <article>
+        <span>Total ingresos</span>
+        <strong>{{ formatMoney(totalIncome) }}</strong>
+      </article>
+      <article [class.alert]="!isPercentageValid">
+        <span>Suma porcentajes</span>
+        <strong>{{ formatPercent(totalPercent) }}</strong>
+      </article>
+    </div>
+  </header>
+
+  <section class="card reveal-2">
+    <h2>Registrar gasto</h2>
+
+    <form class="grid two" (ngSubmit)="addExpense()">
+      <label>
+        Fecha
+        <input type="date" name="expenseDate" [(ngModel)]="expenseDate" required />
+      </label>
+
+      <label>
+        Categoria
+        <select name="expenseCategory" [(ngModel)]="expenseCategory" required>
+          @for (category of categories; track trackByCategory($index, category)) {
+            <option [value]="category.name">{{ category.name }}</option>
+          }
+        </select>
+      </label>
+
+      <label>
+        Importe
+        <input type="number" name="expenseAmount" min="0.01" step="0.01" [(ngModel)]="expenseAmount" required />
+      </label>
+
+      <label class="full">
+        Descripcion
+        <input type="text" name="expenseDescription" [(ngModel)]="expenseDescription" placeholder="Ejemplo: supermercado" />
+      </label>
+
+      <button class="full" type="submit">Guardar gasto</button>
+    </form>
+  </section>
+
+  <section class="card reveal-3">
+    <h2>Categorias: objetivo, gastado y restante</h2>
+
+    <div class="overview-grid">
+      @for (item of categoryOverview; track item.name) {
+        <article class="overview-item" [class.over-budget]="item.remaining < 0">
+          <header>
+            <div class="overview-title">
+              <span class="overview-icon" [style.background]="item.color">{{ item.icon }}</span>
+              <div>
+                <h3>{{ item.name }}</h3>
+                <p>{{ formatPercent(item.percentage) }} del presupuesto</p>
+              </div>
+            </div>
+            <div class="mini-chart" [style.background]="categoryProgressStyle(item.color, item.spentPercent)">
+              <div class="mini-chart__center">{{ formatPercent(item.spentPercent) }}</div>
+            </div>
+          </header>
+
+          <div class="subcategory-list">
+            @for (sub of item.subcategories; track sub) {
+              <span>{{ sub }}</span>
+            }
+          </div>
+
+          <div class="stats-grid">
+            <article>
+              <span>Objetivo</span>
+              <strong>{{ formatMoney(item.target) }}</strong>
+            </article>
+            <article>
+              <span>Gastado</span>
+              <strong>{{ formatMoney(item.spent) }}</strong>
+            </article>
+            <article [class.alert]="item.remaining < 0">
+              <span>Restante</span>
+              <strong>{{ formatMoney(item.remaining) }}</strong>
+            </article>
+          </div>
+        </article>
+      }
+    </div>
+  </section>
+
+  <section class="card reveal-4">
+    <h2>Movimientos del periodo</h2>
+
+    @if (sortedPeriodExpenses.length === 0) {
+      <p class="note">Todavia no hay gastos en este ciclo.</p>
+    } @else {
+      <ul class="expenses-list">
+        @for (expense of sortedPeriodExpenses; track trackByExpense($index, expense)) {
+          <li>
+            <div>
+              <strong>{{ expense.description || 'Sin descripcion' }}</strong>
+              <p>{{ expense.category }} - {{ expense.date | date:'dd/MM/yyyy' }}</p>
+            </div>
+            <div class="expense-right">
+              <strong>{{ formatMoney(expense.amount) }}</strong>
+              <button type="button" class="ghost" (click)="deleteExpense(expense.id)">Borrar</button>
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+</main>
+
+@if (isConfigOpen) {
+  <div class="modal-backdrop" (click)="closeConfig()">
+    <section class="modal card" (click)="$event.stopPropagation()">
+      <header class="modal-header">
+        <h2>Configuracion</h2>
+        <button type="button" class="ghost" (click)="closeConfig()">Cerrar</button>
+      </header>
+
+      <div class="grid two">
+        <label>
+          Nomina Jesus
+          <input type="number" min="0" step="0.01" [(ngModel)]="salaryJesus" (ngModelChange)="onSettingsChange()" />
+        </label>
+
+        <label>
+          Nomina Alba
+          <input type="number" min="0" step="0.01" [(ngModel)]="salaryAlba" (ngModelChange)="onSettingsChange()" />
+        </label>
+
+        <label class="full">
+          Dia de inicio del mes financiero
+          <input type="number" min="1" max="31" [(ngModel)]="monthStartDay" (ngModelChange)="onSettingsChange()" />
+        </label>
+      </div>
+
+      <p class="note">Categorias fijas. Solo puedes ajustar el porcentaje.</p>
+
+      <div class="config-category-list">
+        @for (category of categories; track trackByCategory($index, category)) {
+          <article class="config-category-item">
+            <div>
+              <strong>{{ category.name }}</strong>
+              <p>
+                Gastado {{ formatMoney(spentFor(category.name)) }}
+                de {{ formatMoney(budgetFor(category.name)) }}
+              </p>
+            </div>
+            <label class="percent-input">
+              <span>%</span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.1"
+                [(ngModel)]="category.percentage"
+                (ngModelChange)="onSettingsChange()"
+              />
+            </label>
+          </article>
+        }
+      </div>
+
+      @if (!isPercentageValid) {
+        <p class="note warning">La suma debe ser 100% para cuadrar el objetivo mensual.</p>
+      }
+    </section>
+  </div>
+}
