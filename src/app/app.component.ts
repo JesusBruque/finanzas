@@ -2,14 +2,18 @@ import { CommonModule, DatePipe } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
+type CategoryType = 'spending' | 'allocation' | 'reserve';
+
 interface Category {
   name: string;
   percentage: number;
+  type: CategoryType;
 }
 
 interface CategoryTemplate {
   name: string;
   defaultPercentage: number;
+  type: CategoryType;
   aliases: string[];
   icon: string;
   color: string;
@@ -22,6 +26,32 @@ interface Expense {
   category: string;
   amount: number;
   description: string;
+}
+
+interface FixedExpense {
+  id: string;
+  name: string;
+  category: string;
+  amount: number;
+  startDate: string;
+  billingDay: number;
+  durationMonths: number | null;
+  isActive: boolean;
+}
+
+interface PeriodExpense extends Expense {
+  isFixed: boolean;
+  fixedExpenseId?: string;
+}
+
+interface UpcomingFixedCharge {
+  id: string;
+  fixedExpenseId: string;
+  name: string;
+  category: string;
+  amount: number;
+  date: string;
+  isDueToday: boolean;
 }
 
 interface BootstrapResponse {
@@ -44,6 +74,7 @@ interface FinanceState {
   monthStartDay: number;
   categories: Category[];
   expenses: Expense[];
+  fixedExpenses: FixedExpense[];
 }
 
 @Component({
@@ -60,6 +91,7 @@ export class AppComponent implements OnInit {
     {
       name: 'Vivienda',
       defaultPercentage: 35,
+      type: 'spending',
       aliases: ['vivienda'],
       icon: '🏠',
       color: '#f4b400',
@@ -68,6 +100,7 @@ export class AppComponent implements OnInit {
     {
       name: 'Alimentacion',
       defaultPercentage: 15,
+      type: 'spending',
       aliases: ['alimentacion', 'comida'],
       icon: '🛒',
       color: '#39b5e0',
@@ -76,6 +109,7 @@ export class AppComponent implements OnInit {
     {
       name: 'Ahorro e inversion',
       defaultPercentage: 15,
+      type: 'allocation',
       aliases: ['ahorro', 'ahorro e inversion'],
       icon: '📈',
       color: '#f85d1b',
@@ -84,6 +118,7 @@ export class AppComponent implements OnInit {
     {
       name: 'Imprevistos / Fondo de emergencia',
       defaultPercentage: 12.5,
+      type: 'reserve',
       aliases: ['gastos hijos', 'imprevistos', 'fondo de emergencia', 'imprevistos / fondo de emergencia']
       ,
       icon: '🛟',
@@ -93,6 +128,7 @@ export class AppComponent implements OnInit {
     {
       name: 'Ocio y personal',
       defaultPercentage: 12.5,
+      type: 'spending',
       aliases: ['ocio', 'ocio y personal'],
       icon: '🎉',
       color: '#b28dff',
@@ -101,12 +137,22 @@ export class AppComponent implements OnInit {
     {
       name: 'Transporte',
       defaultPercentage: 10,
+      type: 'spending',
       aliases: ['transporte'],
       icon: '🚗',
       color: '#10a37f',
       subcategories: ['Gasolina', 'Parking', 'Mantenimiento']
     }
   ];
+  private readonly customCategoryTemplate: CategoryTemplate = {
+    name: 'Personalizada',
+    defaultPercentage: 0,
+    type: 'spending',
+    aliases: [],
+    icon: '🧩',
+    color: '#8a9ca9',
+    subcategories: ['Definida por ti']
+  };
   private readonly currencyFormatter = new Intl.NumberFormat('es-ES', {
     style: 'currency',
     currency: 'EUR',
@@ -123,18 +169,33 @@ export class AppComponent implements OnInit {
   salaryAlba = 0;
   monthStartDay = 1;
   isConfigOpen = false;
+  configTab: 'general' | 'fixed' = 'general';
 
   categories: Category[] = this.categoryTemplates.map((template) => ({
     name: template.name,
-    percentage: template.defaultPercentage
+    percentage: template.defaultPercentage,
+    type: template.type,
   }));
 
+  newCategoryName = '';
+  newCategoryType: CategoryType = 'spending';
+
   expenses: Expense[] = [];
+
+  fixedExpenses: FixedExpense[] = [];
 
   expenseDate = this.todayIso();
   expenseCategory = this.categories[0].name;
   expenseAmount = 0;
   expenseDescription = '';
+
+  fixedExpenseName = '';
+  fixedExpenseCategory = this.categories[0].name;
+  fixedExpenseAmount = 0;
+  fixedExpenseStartDate = this.todayIso();
+  fixedExpenseBillingDay = new Date().getDate();
+  fixedExpenseDurationType: 'indefinite' | 'finite' = 'indefinite';
+  fixedExpenseDurationMonths = 12;
 
   constructor() {
     this.loadLocalState();
@@ -166,12 +227,24 @@ export class AppComponent implements OnInit {
     return this.getCurrentPeriod().end;
   }
 
-  get periodExpenses(): Expense[] {
+  get periodExpenses(): PeriodExpense[] {
     const period = this.getCurrentPeriod();
-    return this.expenses.filter((expense) => {
-      const expenseDate = this.parseIsoDate(expense.date);
-      return expenseDate >= period.start && expenseDate <= period.end;
-    });
+    const today = new Date();
+    const todayEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
+    const regularExpenses = this.expenses
+      .filter((expense) => {
+        const expenseDate = this.parseIsoDate(expense.date);
+        return expenseDate >= period.start && expenseDate <= period.end;
+      })
+      .map((expense) => ({ ...expense, isFixed: false }));
+
+    const fixedExpenses = this.fixedExpenses
+      .filter((item) => item.isActive)
+      .map((item) => this.generateFixedExpenseForPeriod(item, period))
+      .filter((expense): expense is PeriodExpense => expense !== null)
+      .filter((expense) => this.parseIsoDate(expense.date) <= todayEnd);
+
+    return [...regularExpenses, ...fixedExpenses];
   }
 
   get totalBudget(): number {
@@ -182,16 +255,79 @@ export class AppComponent implements OnInit {
     return this.periodExpenses.reduce((sum, expense) => sum + expense.amount, 0);
   }
 
+  get totalSpendingSpent(): number {
+    return this.spentByType('spending');
+  }
+
+  get totalAllocationSpent(): number {
+    return this.spentByType('allocation');
+  }
+
+  get reserveTarget(): number {
+    return this.budgetByType('reserve');
+  }
+
+  get reserveCurrent(): number {
+    return Math.max(this.totalIncome - this.totalSpendingSpent - this.totalAllocationSpent, 0);
+  }
+
+  get reserveDifference(): number {
+    return this.reserveCurrent - this.reserveTarget;
+  }
+
   get totalRemaining(): number {
     return this.totalBudget - this.totalSpent;
   }
 
-  get sortedPeriodExpenses(): Expense[] {
+  get sortedPeriodExpenses(): PeriodExpense[] {
     return [...this.periodExpenses].sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  get upcomingFixedCharges(): UpcomingFixedCharge[] {
+    const today = new Date();
+    const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0, 0);
+    const charges: UpcomingFixedCharge[] = [];
+
+    for (const expense of this.fixedExpenses.filter((item) => item.isActive)) {
+      const startDate = this.parseIsoDate(expense.startDate);
+      const baseInstallment = Math.max(0, this.monthIndex(todayStart) - this.monthIndex(startDate) - 1);
+
+      for (let installment = baseInstallment; installment <= baseInstallment + 8; installment += 1) {
+        const paymentDate = this.getFixedOccurrenceDate(expense, installment);
+        if (!paymentDate || paymentDate < todayStart) {
+          continue;
+        }
+
+        charges.push({
+          id: `${expense.id}-${this.toIsoDate(paymentDate)}`,
+          fixedExpenseId: expense.id,
+          name: expense.name,
+          category: expense.category,
+          amount: expense.amount,
+          date: this.toIsoDate(paymentDate),
+          isDueToday: this.toIsoDate(paymentDate) === this.todayIso(),
+        });
+
+        break;
+      }
+    }
+
+    return charges
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(0, 8);
+  }
+
+  trackByFixedExpense(_index: number, expense: FixedExpense): string {
+    return expense.id;
+  }
+
+  trackByUpcomingCharge(_index: number, charge: UpcomingFixedCharge): string {
+    return charge.id;
   }
 
   get categoryOverview(): Array<{
     name: string;
+    type: CategoryType;
     percentage: number;
     target: number;
     spent: number;
@@ -208,6 +344,7 @@ export class AppComponent implements OnInit {
       const spentPercent = target > 0 ? Math.min((spent / target) * 100, 100) : 0;
       return {
         name: category.name,
+        type: category.type,
         percentage: category.percentage,
         target,
         spent,
@@ -240,6 +377,22 @@ export class AppComponent implements OnInit {
     return expense.id;
   }
 
+  categoryTypeLabel(type: CategoryType): string {
+    if (type === 'allocation') {
+      return 'Aportacion';
+    }
+
+    if (type === 'reserve') {
+      return 'Reserva';
+    }
+
+    return 'Gasto';
+  }
+
+  spentLabelForCategoryType(type: CategoryType): string {
+    return type === 'spending' ? 'Gastado' : 'Aportado';
+  }
+
   budgetFor(categoryName: string): number {
     const category = this.categories.find((item) => item.name === categoryName);
     if (!category) {
@@ -249,9 +402,22 @@ export class AppComponent implements OnInit {
     return this.totalIncome * (this.clamp(category.percentage, 0, 100) / 100);
   }
 
+  budgetByType(type: CategoryType): number {
+    return this.categories
+      .filter((category) => category.type === type)
+      .reduce((sum, category) => sum + this.budgetFor(category.name), 0);
+  }
+
   spentFor(categoryName: string): number {
     return this.periodExpenses
       .filter((expense) => expense.category === categoryName)
+      .reduce((sum, expense) => sum + expense.amount, 0);
+  }
+
+  spentByType(type: CategoryType): number {
+    const categoryNames = new Set(this.categories.filter((category) => category.type === type).map((category) => category.name));
+    return this.periodExpenses
+      .filter((expense) => categoryNames.has(expense.category))
       .reduce((sum, expense) => sum + expense.amount, 0);
   }
 
@@ -291,10 +457,15 @@ export class AppComponent implements OnInit {
 
   openConfig(): void {
     this.isConfigOpen = true;
+    this.configTab = 'general';
   }
 
   closeConfig(): void {
     this.isConfigOpen = false;
+  }
+
+  setConfigTab(tab: 'general' | 'fixed'): void {
+    this.configTab = tab;
   }
 
   onSettingsChange(): void {
@@ -302,8 +473,32 @@ export class AppComponent implements OnInit {
     this.salaryAlba = Math.max(Number(this.salaryAlba) || 0, 0);
     this.monthStartDay = this.clamp(Math.round(this.monthStartDay || 1), 1, 31);
     this.categories = this.normalizeCategories(this.categories);
+    this.fixedExpenses = this.normalizeFixedExpenses(this.fixedExpenses);
 
     this.ensureExpenseCategorySelection();
+    this.ensureFixedExpenseCategorySelection();
+    this.saveLocalState();
+    void this.syncSettings();
+  }
+
+  addCategory(): void {
+    const cleanName = this.cleanCategoryName(this.newCategoryName);
+    if (!cleanName) {
+      return;
+    }
+
+    const normalized = this.normalizeText(cleanName);
+    const alreadyExists = this.categories.some((category) => this.normalizeText(category.name) === normalized);
+    if (alreadyExists) {
+      this.newCategoryName = '';
+      return;
+    }
+
+    this.categories = [...this.categories, { name: cleanName, percentage: 0, type: this.newCategoryType }];
+    this.newCategoryName = '';
+    this.newCategoryType = 'spending';
+    this.ensureExpenseCategorySelection();
+    this.ensureFixedExpenseCategorySelection();
     this.saveLocalState();
     void this.syncSettings();
   }
@@ -335,15 +530,147 @@ export class AppComponent implements OnInit {
   }
 
   async deleteExpense(id: string): Promise<void> {
+    if (id.startsWith('fixed-')) {
+      return;
+    }
+
     this.expenses = this.expenses.filter((expense) => expense.id !== id);
     this.saveLocalState();
     await this.deleteExpenseRemote(id);
+  }
+
+  addFixedExpense(): void {
+    const normalizedName = this.fixedExpenseName.trim();
+    if (!normalizedName || !this.fixedExpenseCategory || this.fixedExpenseAmount <= 0 || !this.fixedExpenseStartDate) {
+      return;
+    }
+
+    const durationMonths = this.fixedExpenseDurationType === 'finite'
+      ? this.clamp(Math.round(Number(this.fixedExpenseDurationMonths) || 1), 1, 360)
+      : null;
+
+    const expense: FixedExpense = {
+      id: `fixed-${Date.now()}-${Math.round(Math.random() * 1_000_000)}`,
+      name: normalizedName,
+      category: this.normalizeCategoryName(this.fixedExpenseCategory),
+      amount: Math.max(Number(this.fixedExpenseAmount) || 0, 0),
+      startDate: this.fixedExpenseStartDate,
+      billingDay: this.clamp(Math.round(Number(this.fixedExpenseBillingDay) || new Date().getDate()), 1, 31),
+      durationMonths,
+      isActive: true
+    };
+
+    this.fixedExpenses = [...this.fixedExpenses, expense];
+    this.fixedExpenseName = '';
+    this.fixedExpenseAmount = 0;
+    this.fixedExpenseStartDate = this.todayIso();
+    this.fixedExpenseBillingDay = new Date().getDate();
+    this.fixedExpenseDurationType = 'indefinite';
+    this.fixedExpenseDurationMonths = 12;
+    this.ensureFixedExpenseCategorySelection();
+    this.saveLocalState();
+  }
+
+  toggleFixedExpense(id: string): void {
+    this.fixedExpenses = this.fixedExpenses.map((expense) =>
+      expense.id === id ? { ...expense, isActive: !expense.isActive } : expense
+    );
+    this.saveLocalState();
+  }
+
+  deleteFixedExpense(id: string): void {
+    this.fixedExpenses = this.fixedExpenses.filter((expense) => expense.id !== id);
+    this.saveLocalState();
+  }
+
+  fixedExpenseDurationLabel(expense: FixedExpense): string {
+    if (expense.durationMonths === null) {
+      return 'Sin fecha fin';
+    }
+
+    return `${expense.durationMonths} meses`;
   }
 
   private ensureExpenseCategorySelection(): void {
     if (!this.categories.some((category) => category.name === this.expenseCategory)) {
       this.expenseCategory = this.categories[0]?.name ?? '';
     }
+  }
+
+  private ensureFixedExpenseCategorySelection(): void {
+    if (!this.categories.some((category) => category.name === this.fixedExpenseCategory)) {
+      this.fixedExpenseCategory = this.categories[0]?.name ?? '';
+    }
+  }
+
+  private generateFixedExpenseForPeriod(expense: FixedExpense, period: { start: Date; end: Date }): PeriodExpense | null {
+    const paymentDate = this.getFixedPaymentDateForPeriod(expense, period);
+    if (!paymentDate) {
+      return null;
+    }
+
+    return {
+      id: `fixed-${expense.id}-${this.toIsoDate(paymentDate)}`,
+      date: this.toIsoDate(paymentDate),
+      category: expense.category,
+      amount: expense.amount,
+      description: `${expense.name} (fijo)`,
+      isFixed: true,
+      fixedExpenseId: expense.id,
+    };
+  }
+
+  private getFixedPaymentDateForPeriod(expense: FixedExpense, period: { start: Date; end: Date }): Date | null {
+    const startDate = this.parseIsoDate(expense.startDate);
+    const baseInstallment = this.monthIndex(period.start) - this.monthIndex(startDate);
+
+    for (const installment of [baseInstallment - 1, baseInstallment, baseInstallment + 1, baseInstallment + 2]) {
+      if (installment < 0) {
+        continue;
+      }
+
+      const paymentDate = this.getFixedOccurrenceDate(expense, installment);
+      if (!paymentDate) {
+        continue;
+      }
+
+      if (paymentDate >= period.start && paymentDate <= period.end) {
+        return paymentDate;
+      }
+    }
+
+    return null;
+  }
+
+  private getFixedOccurrenceDate(expense: FixedExpense, installment: number): Date | null {
+    const startDate = this.parseIsoDate(expense.startDate);
+    if (installment < 0) {
+      return null;
+    }
+
+    if (expense.durationMonths !== null && installment >= expense.durationMonths) {
+      return null;
+    }
+
+    const day = this.clamp(Math.round(Number(expense.billingDay) || startDate.getDate()), 1, 31);
+    let date = this.dateWithClampedDay(startDate.getFullYear(), startDate.getMonth() + installment, day);
+
+    if (installment === 0 && date < startDate) {
+      date = startDate;
+    }
+
+    return date;
+  }
+
+  private monthIndex(date: Date): number {
+    return date.getFullYear() * 12 + date.getMonth();
+  }
+
+  private toIsoDate(value: Date): string {
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   }
 
   private getCurrentPeriod(): { start: Date; end: Date } {
@@ -371,7 +698,11 @@ export class AppComponent implements OnInit {
   }
 
   private getCategoryTemplate(categoryName: string): CategoryTemplate {
-    return this.categoryTemplates.find((template) => template.name === categoryName) ?? this.categoryTemplates[0];
+    return this.categoryTemplates.find((template) => template.name === categoryName) ?? this.customCategoryTemplate;
+  }
+
+  private cleanCategoryName(value: string): string {
+    return (value || '').replace(/\s+/g, ' ').trim();
   }
 
   private clamp(value: number, min: number, max: number): number {
@@ -392,7 +723,8 @@ export class AppComponent implements OnInit {
       salaryPartner: this.salaryAlba,
       monthStartDay: this.monthStartDay,
       categories: this.categories,
-      expenses: this.expenses
+      expenses: this.expenses,
+      fixedExpenses: this.fixedExpenses
     };
 
     localStorage.setItem(this.storageKey, JSON.stringify(state));
@@ -424,7 +756,10 @@ export class AppComponent implements OnInit {
           }));
       }
 
+      this.fixedExpenses = this.normalizeFixedExpenses(Array.isArray(parsed.fixedExpenses) ? parsed.fixedExpenses : []);
+
       this.ensureExpenseCategorySelection();
+      this.ensureFixedExpenseCategorySelection();
     } catch {
       localStorage.removeItem(this.storageKey);
       localStorage.removeItem(this.legacyStorageKey);
@@ -544,18 +879,83 @@ export class AppComponent implements OnInit {
   }
 
   private normalizeCategories(input: Category[]): Category[] {
-    return this.categoryTemplates.map((template) => {
+    const templateCategories = this.categoryTemplates.map((template) => {
       const match = input.find((category) => this.matchesCategoryAlias(category?.name, template));
       return {
         name: template.name,
-        percentage: this.clamp(Number(match?.percentage) || template.defaultPercentage, 0, 100)
+        percentage: this.clamp(Number(match?.percentage) || template.defaultPercentage, 0, 100),
+        type: template.type,
       };
     });
+
+    const customCategories = input
+      .filter((category) => {
+        const cleanName = this.cleanCategoryName(category?.name ?? '');
+        if (!cleanName) {
+          return false;
+        }
+
+        return !this.categoryTemplates.some((template) => this.matchesCategoryAlias(cleanName, template));
+      })
+      .map((category) => ({
+        name: this.cleanCategoryName(category.name),
+        percentage: this.clamp(Number(category.percentage) || 0, 0, 100),
+        type: this.normalizeCategoryType(category.type),
+      }));
+
+    const uniqueCustomCategories = customCategories.filter((category, index, list) => {
+      const normalizedName = this.normalizeText(category.name);
+      return list.findIndex((item) => this.normalizeText(item.name) === normalizedName) === index;
+    });
+
+    return [...templateCategories, ...uniqueCustomCategories];
+  }
+
+  private normalizeFixedExpenses(input: FixedExpense[]): FixedExpense[] {
+    return input
+      .filter((expense) => typeof expense?.category === 'string')
+      .map((expense) => {
+        const duration = expense.durationMonths === null
+          ? null
+          : this.clamp(Math.round(Number(expense.durationMonths) || 1), 1, 360);
+
+        return {
+          id: typeof expense.id === 'string' ? expense.id : `fixed-${Date.now()}-${Math.round(Math.random() * 1_000_000)}`,
+          name: typeof expense.name === 'string' ? expense.name.trim() : '',
+          category: this.normalizeCategoryName(expense.category),
+          amount: Math.max(Number(expense.amount) || 0, 0),
+          startDate: typeof expense.startDate === 'string' ? expense.startDate : this.todayIso(),
+          billingDay: this.clamp(Math.round(Number(expense.billingDay) || this.parseIsoDate(typeof expense.startDate === 'string' ? expense.startDate : this.todayIso()).getDate()), 1, 31),
+          durationMonths: duration,
+          isActive: expense.isActive !== false,
+        };
+      })
+      .filter((expense) => expense.name.length > 0 && expense.amount > 0);
   }
 
   private normalizeCategoryName(inputName: string): string {
+    const cleanName = this.cleanCategoryName(inputName);
+    if (!cleanName) {
+      return this.categoryTemplates[0].name;
+    }
+
     const match = this.categoryTemplates.find((template) => this.matchesCategoryAlias(inputName, template));
-    return match?.name ?? this.categoryTemplates[0].name;
+    if (match) {
+      return match.name;
+    }
+
+    const customMatch = this.categories.find(
+      (category) => this.normalizeText(category.name) === this.normalizeText(cleanName),
+    );
+    return customMatch?.name ?? cleanName;
+  }
+
+  private normalizeCategoryType(value: unknown): CategoryType {
+    if (value === 'allocation' || value === 'reserve') {
+      return value;
+    }
+
+    return 'spending';
   }
 
   private matchesCategoryAlias(inputName: string | undefined, template: CategoryTemplate): boolean {
