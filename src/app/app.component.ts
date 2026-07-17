@@ -54,6 +54,14 @@ interface UpcomingFixedCharge {
   isDueToday: boolean;
 }
 
+interface MonthlyComparisonPoint {
+  key: string;
+  label: string;
+  amount: number;
+  barHeight: number;
+  isCurrent: boolean;
+}
+
 interface BootstrapResponse {
   settings: {
     salaryJesus: number;
@@ -84,7 +92,7 @@ interface FinanceState {
   styleUrl: './app.component.scss'
 })
 export class AppComponent implements OnInit {
-  readonly title = 'Finanzas en pareja';
+  readonly title = 'Finanzas';
   private readonly storageKey = 'finanzas.v2';
   private readonly legacyStorageKey = 'finanzas.v1';
   private readonly categoryTemplates: CategoryTemplate[] = [
@@ -197,6 +205,8 @@ export class AppComponent implements OnInit {
   fixedExpenseDurationType: 'indefinite' | 'finite' = 'indefinite';
   fixedExpenseDurationMonths = 12;
 
+  selectedCategoryName = '';
+
   constructor() {
     this.loadLocalState();
   }
@@ -275,12 +285,65 @@ export class AppComponent implements OnInit {
     return this.reserveCurrent - this.reserveTarget;
   }
 
+  get monthlyComparison(): MonthlyComparisonPoint[] {
+    const currentMonth = new Date();
+    currentMonth.setDate(1);
+    currentMonth.setHours(0, 0, 0, 0);
+    const today = new Date();
+    const todayEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
+
+    const points = Array.from({ length: 12 }, (_value, index) => {
+      const monthStart = new Date(currentMonth.getFullYear(), currentMonth.getMonth() - (11 - index), 1, 0, 0, 0, 0);
+      const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0, 23, 59, 59, 999);
+      const effectiveEnd = this.isSameMonth(monthStart, today) ? todayEnd : monthEnd;
+      const amount = this.totalForMonthRange(monthStart, effectiveEnd);
+
+      return {
+        key: `${monthStart.getFullYear()}-${String(monthStart.getMonth() + 1).padStart(2, '0')}`,
+        label: this.formatMonthLabel(monthStart),
+        amount,
+        barHeight: amount,
+        isCurrent: this.isSameMonth(monthStart, new Date()),
+      };
+    });
+
+    const maxAmount = Math.max(...points.map((point) => point.amount), 1);
+
+    return points.map((point) => ({
+      ...point,
+      barHeight: point.amount > 0 ? Math.max((point.amount / maxAmount) * 100, 4) : 0,
+    }));
+  }
+
   get totalRemaining(): number {
     return this.totalBudget - this.totalSpent;
   }
 
   get sortedPeriodExpenses(): PeriodExpense[] {
     return [...this.periodExpenses].sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  get selectedCategoryExpenses(): PeriodExpense[] {
+    if (!this.selectedCategoryName) {
+      return [];
+    }
+
+    return this.sortedPeriodExpenses.filter((expense) => expense.category === this.selectedCategoryName);
+  }
+
+  get selectedCategoryOverview(): { name: string; type: CategoryType; icon: string; color: string } | null {
+    const category = this.categories.find((item) => item.name === this.selectedCategoryName);
+    if (!category) {
+      return null;
+    }
+
+    const template = this.getCategoryTemplate(category.name);
+    return {
+      name: category.name,
+      type: category.type,
+      icon: template.icon,
+      color: template.color,
+    };
   }
 
   get upcomingFixedCharges(): UpcomingFixedCharge[] {
@@ -323,6 +386,10 @@ export class AppComponent implements OnInit {
 
   trackByUpcomingCharge(_index: number, charge: UpcomingFixedCharge): string {
     return charge.id;
+  }
+
+  trackByMonthlyComparison(_index: number, point: MonthlyComparisonPoint): string {
+    return point.key;
   }
 
   get categoryOverview(): Array<{
@@ -375,6 +442,14 @@ export class AppComponent implements OnInit {
 
   trackByExpense(_index: number, expense: Expense): string {
     return expense.id;
+  }
+
+  selectCategory(categoryName: string): void {
+    this.selectedCategoryName = this.selectedCategoryName === categoryName ? '' : categoryName;
+  }
+
+  isCategorySelected(categoryName: string): boolean {
+    return this.selectedCategoryName === categoryName;
   }
 
   categoryTypeLabel(type: CategoryType): string {
@@ -477,6 +552,7 @@ export class AppComponent implements OnInit {
 
     this.ensureExpenseCategorySelection();
     this.ensureFixedExpenseCategorySelection();
+    this.ensureSelectedCategory();
     this.saveLocalState();
     void this.syncSettings();
   }
@@ -499,6 +575,7 @@ export class AppComponent implements OnInit {
     this.newCategoryType = 'spending';
     this.ensureExpenseCategorySelection();
     this.ensureFixedExpenseCategorySelection();
+    this.ensureSelectedCategory();
     this.saveLocalState();
     void this.syncSettings();
   }
@@ -591,9 +668,19 @@ export class AppComponent implements OnInit {
     return `${expense.durationMonths} meses`;
   }
 
+  monthlyComparisonTotalLabel(point: MonthlyComparisonPoint): string {
+    return this.formatMoney(point.amount);
+  }
+
   private ensureExpenseCategorySelection(): void {
     if (!this.categories.some((category) => category.name === this.expenseCategory)) {
       this.expenseCategory = this.categories[0]?.name ?? '';
+    }
+  }
+
+  private ensureSelectedCategory(): void {
+    if (!this.selectedCategoryName || !this.categories.some((category) => category.name === this.selectedCategoryName)) {
+      this.selectedCategoryName = this.categories[0]?.name ?? '';
     }
   }
 
@@ -660,6 +747,32 @@ export class AppComponent implements OnInit {
     }
 
     return date;
+  }
+
+  private totalForMonthRange(monthStart: Date, monthEnd: Date): number {
+    const regularTotal = this.expenses
+      .filter((expense) => {
+        const expenseDate = this.parseIsoDate(expense.date);
+        return expenseDate >= monthStart && expenseDate <= monthEnd;
+      })
+      .reduce((sum, expense) => sum + expense.amount, 0);
+
+    const fixedTotal = this.fixedExpenses
+      .filter((expense) => expense.isActive)
+      .reduce((sum, expense) => {
+        const paymentDate = this.getFixedPaymentDateForPeriod(expense, { start: monthStart, end: monthEnd });
+        return paymentDate ? sum + expense.amount : sum;
+      }, 0);
+
+    return regularTotal + fixedTotal;
+  }
+
+  private formatMonthLabel(date: Date): string {
+    return new Intl.DateTimeFormat('es-ES', { month: 'short', year: '2-digit' }).format(date);
+  }
+
+  private isSameMonth(left: Date, right: Date): boolean {
+    return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth();
   }
 
   private monthIndex(date: Date): number {
@@ -760,6 +873,7 @@ export class AppComponent implements OnInit {
 
       this.ensureExpenseCategorySelection();
       this.ensureFixedExpenseCategorySelection();
+      this.ensureSelectedCategory();
     } catch {
       localStorage.removeItem(this.storageKey);
       localStorage.removeItem(this.legacyStorageKey);
@@ -807,6 +921,7 @@ export class AppComponent implements OnInit {
           }))
         : [];
       this.ensureExpenseCategorySelection();
+      this.ensureSelectedCategory();
     } catch {
       // Keep local cache if backend is unavailable.
     }

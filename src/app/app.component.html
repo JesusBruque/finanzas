@@ -2,13 +2,11 @@
   <header class="hero card reveal-1">
     <div class="hero-top">
       <div>
-        <p class="eyebrow">Plan mensual</p>
         <h1>{{ title }}</h1>
       </div>
       <button type="button" class="ghost" (click)="openConfig()">Configuracion</button>
     </div>
 
-    <p class="subtitle">Presupuesto por porcentajes con seguimiento real de gastos.</p>
     <p class="periodo">Ciclo actual: {{ periodStart | date: 'dd/MM/yyyy' }} - {{ periodEnd | date: 'dd/MM/yyyy' }}</p>
 
     <div class="hero-visual">
@@ -33,14 +31,6 @@
     </div>
 
     <div class="kpi-row">
-      <article>
-        <span>Nomina Jesus</span>
-        <strong>{{ formatMoney(salaryJesus) }}</strong>
-      </article>
-      <article>
-        <span>Nomina Alba</span>
-        <strong>{{ formatMoney(salaryAlba) }}</strong>
-      </article>
       <article>
         <span>Total ingresos</span>
         <strong>{{ formatMoney(totalIncome) }}</strong>
@@ -129,11 +119,37 @@
   </section>
 
   <section class="card reveal-4">
+    <h2>Comparativa de los ultimos 12 meses</h2>
+    <p class="note">Totales mensuales para comparar la evolucion del presupuesto.</p>
+
+    @if (monthlyComparison.length === 0) {
+      <p class="note">Aun no hay datos suficientes para mostrar la comparativa.</p>
+    } @else {
+      <div class="comparison-chart">
+        @for (point of monthlyComparison; track trackByMonthlyComparison($index, point)) {
+          <article class="comparison-item">
+            <div class="comparison-item__value">{{ monthlyComparisonTotalLabel(point) }}</div>
+            <div class="comparison-item__bar">
+              <div class="comparison-item__fill" [class.current]="point.isCurrent" [style.height.%]="point.barHeight"></div>
+            </div>
+            <div class="comparison-item__label" [class.current]="point.isCurrent">{{ point.label }}</div>
+          </article>
+        }
+      </div>
+    }
+  </section>
+
+  <section class="card reveal-5">
     <h2>Categorias: objetivo, gastado y restante</h2>
 
     <div class="overview-grid">
       @for (item of categoryOverview; track item.name) {
-        <article class="overview-item" [class.over-budget]="item.remaining < 0">
+        <article
+          class="overview-item overview-item--clickable"
+          [class.over-budget]="item.remaining < 0"
+          [class.selected]="isCategorySelected(item.name)"
+          (click)="selectCategory(item.name)"
+        >
           <header>
             <div class="overview-title">
               <span class="overview-icon" [style.background]="item.color">{{ item.icon }}</span>
@@ -173,33 +189,48 @@
     </div>
   </section>
 
-  <section class="card reveal-5">
-    <h2>Movimientos del periodo</h2>
+  <section class="card reveal-6 category-movements" [class.has-selection]="!!selectedCategoryName">
+    <h2>Movimientos por categoria</h2>
 
-    @if (sortedPeriodExpenses.length === 0) {
-      <p class="note">Todavia no hay gastos en este ciclo.</p>
+    @if (!selectedCategoryName || !selectedCategoryOverview) {
+      <p class="note">Toca una tarjeta de categoria para ver sus movimientos del periodo.</p>
     } @else {
-      <ul class="expenses-list">
-        @for (expense of sortedPeriodExpenses; track trackByExpense($index, expense)) {
-          <li>
-            <div>
-              <strong>{{ expense.description || 'Sin descripcion' }}</strong>
-              <p>
-                {{ expense.category }} - {{ expense.date | date:'dd/MM/yyyy' }}
-                @if (expense.isFixed) {
-                  <span class="fixed-badge">Fijo</span>
+      <header class="category-movements__header">
+        <div class="category-movements__title">
+          <span class="overview-icon" [style.background]="selectedCategoryOverview.color">{{ selectedCategoryOverview.icon }}</span>
+          <div>
+            <h3>{{ selectedCategoryOverview.name }}</h3>
+            <p>{{ categoryTypeLabel(selectedCategoryOverview.type) }}</p>
+          </div>
+        </div>
+        <button type="button" class="ghost" (click)="selectCategory(selectedCategoryName)">Limpiar</button>
+      </header>
+
+      @if (selectedCategoryExpenses.length === 0) {
+        <p class="note">No hay movimientos para esta categoria en el ciclo actual.</p>
+      } @else {
+        <ul class="expenses-list">
+          @for (expense of selectedCategoryExpenses; track trackByExpense($index, expense)) {
+            <li>
+              <div>
+                <strong>{{ expense.description || 'Sin descripcion' }}</strong>
+                <p>
+                  {{ expense.date | date:'dd/MM/yyyy' }}
+                  @if (expense.isFixed) {
+                    <span class="fixed-badge">Fijo</span>
+                  }
+                </p>
+              </div>
+              <div class="expense-right">
+                <strong>{{ formatMoney(expense.amount) }}</strong>
+                @if (!expense.isFixed) {
+                  <button type="button" class="ghost" (click)="deleteExpense(expense.id); $event.stopPropagation()">Borrar</button>
                 }
-              </p>
-            </div>
-            <div class="expense-right">
-              <strong>{{ formatMoney(expense.amount) }}</strong>
-              @if (!expense.isFixed) {
-                <button type="button" class="ghost" (click)="deleteExpense(expense.id)">Borrar</button>
-              }
-            </div>
-          </li>
-        }
-      </ul>
+              </div>
+            </li>
+          }
+        </ul>
+      }
     }
   </section>
 </main>
