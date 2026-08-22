@@ -1,400 +1,190 @@
-﻿<main class="shell">
-  <header class="hero card reveal-1">
+﻿<main class="dashboard-shell">
+  <header class="card hero">
     <div class="hero-top">
       <div>
+        <p class="eyebrow">Resumen</p>
         <h1>{{ title }}</h1>
       </div>
-      <button type="button" class="ghost" (click)="openConfig()">Configuracion</button>
+      <span class="status-badge">{{ isLoading ? 'Cargando…' : 'Activo' }}</span>
     </div>
 
-    <p class="periodo">Ciclo actual: {{ periodStart | date: 'dd/MM/yyyy' }} - {{ periodEnd | date: 'dd/MM/yyyy' }}</p>
-
-    <div class="hero-visual">
-      <div class="allocation-chart" [style.background]="allocationChartStyle">
-        <div class="allocation-chart__center">
-          <span>Total</span>
-          <strong>{{ formatMoney(totalIncome) }}</strong>
-        </div>
-      </div>
-
-      <div class="allocation-legend">
-        @for (item of categoryOverview; track item.name) {
-          <div class="legend-item">
-            <span class="legend-dot" [style.background]="item.color"></span>
-            <div>
-              <strong>{{ item.name }}</strong>
-              <p>{{ formatPercent(item.percentage) }}</p>
-            </div>
-          </div>
-        }
-      </div>
-    </div>
-
-    <div class="kpi-row">
-      <article>
-        <span>Total ingresos</span>
-        <strong>{{ formatMoney(totalIncome) }}</strong>
+    <div class="kpi-grid">
+      <article class="kpi-card income">
+        <span>Total income</span>
+        <strong>{{ formatMoney(totalIncomeDisplay) }}</strong>
       </article>
-      <article [class.alert]="!isPercentageValid">
-        <span>Suma porcentajes</span>
-        <strong>{{ formatPercent(totalPercent) }}</strong>
+      <article class="kpi-card expense">
+        <span>Total expense</span>
+        <strong>{{ formatMoney(totalExpenseDisplay) }}</strong>
       </article>
-    </div>
-
-    <div class="kpi-row kpi-row--phase2">
-      <article>
-        <span>Gasto real (consumo)</span>
-        <strong>{{ formatMoney(totalSpendingSpent) }}</strong>
+      <article class="kpi-card balance">
+        <span>Balance</span>
+        <strong>{{ formatMoney(balanceDisplay) }}</strong>
       </article>
-      <article>
-        <span>Aportado (inversion)</span>
-        <strong>{{ formatMoney(totalAllocationSpent) }}</strong>
-      </article>
-      <article>
-        <span>Reserva objetivo</span>
-        <strong>{{ formatMoney(reserveTarget) }}</strong>
-      </article>
-      <article [class.alert]="reserveDifference < 0">
-        <span>Reserva actual</span>
-        <strong>{{ formatMoney(reserveCurrent) }}</strong>
+      <article class="kpi-card transactions">
+        <span>Transactions</span>
+        <strong>{{ transactions.length }}</strong>
       </article>
     </div>
   </header>
 
-  <section class="card reveal-2">
-    <h2>Registrar gasto</h2>
+  @if (errorMessage) {
+    <div class="card alert-box">{{ errorMessage }}</div>
+  }
 
-    <form class="grid two" (ngSubmit)="addExpense()">
+  <section class="card">
+    <h2>Filtros</h2>
+    <div class="sync-toolbar">
       <label>
-        Fecha
-        <input type="date" name="expenseDate" [(ngModel)]="expenseDate" required />
+        <span>Mes</span>
+        <input type="month" [(ngModel)]="selectedMonth" (ngModelChange)="onFiltersChanged()" />
       </label>
-
       <label>
-        Categoria
-        <select name="expenseCategory" [(ngModel)]="expenseCategory" required>
-          @for (category of categories; track trackByCategory($index, category)) {
-            <option [value]="category.name">{{ category.name }}</option>
+        <span>Categoría</span>
+        <select [(ngModel)]="selectedCategoryId" (ngModelChange)="onFiltersChanged()">
+          <option value="all">Todas</option>
+          @for (category of categories; track category.id) {
+            <option [value]="category.id">{{ category.name }}</option>
           }
         </select>
       </label>
-
-      <label>
-        Importe
-        <input type="number" name="expenseAmount" min="0.01" step="0.01" [(ngModel)]="expenseAmount" required />
-      </label>
-
-      <label class="full">
-        Descripcion
-        <input type="text" name="expenseDescription" [(ngModel)]="expenseDescription" placeholder="Ejemplo: supermercado" />
-      </label>
-
-      <button class="full" type="submit">Guardar gasto</button>
-    </form>
+    </div>
   </section>
 
-  <section class="card reveal-3">
-    <h2>Proximos cobros recurrentes</h2>
+  <section class="card">
+    <h2>Open Banking</h2>
 
-    @if (upcomingFixedCharges.length === 0) {
-      <p class="note">No hay cobros pendientes en los proximos meses.</p>
-    } @else {
-      <ul class="upcoming-list">
-        @for (charge of upcomingFixedCharges; track trackByUpcomingCharge($index, charge)) {
+    <div class="sync-toolbar">
+      <button type="button" class="secondary-button" (click)="triggerBankSync()">Sincronizar banco</button>
+      <button type="button" class="secondary-button alt" (click)="importSampleTransactions()">Importar ejemplo</button>
+    </div>
+
+    @if (syncMessage) {
+      <p class="sync-message">{{ syncMessage }}</p>
+    }
+
+    @if (syncHistory.length > 0) {
+      <ul class="history-list">
+        @for (entry of syncHistory; track entry.id) {
           <li>
-            <div>
-              <strong>{{ charge.name }}</strong>
-              <p>{{ charge.category }} - {{ charge.date | date:'dd/MM/yyyy' }}</p>
-            </div>
-            <div class="expense-right">
-              <strong>{{ formatMoney(charge.amount) }}</strong>
-              <span class="due-badge" [class.due-badge--today]="charge.isDueToday">
-                {{ charge.isDueToday ? 'Vence hoy' : 'Pendiente' }}
-              </span>
-            </div>
+            <span>{{ entry.provider }}</span>
+            <strong>{{ entry.status }}</strong>
+            <small>{{ entry.syncAt | date: 'short' }}</small>
           </li>
         }
       </ul>
     }
   </section>
 
-  <section class="card reveal-4">
-    <h2>Comparativa de los ultimos 12 meses</h2>
-    <p class="note">Totales mensuales para comparar la evolucion del presupuesto.</p>
+  <section class="card">
+    <h2>Budget plan</h2>
 
-    @if (monthlyComparison.length === 0) {
-      <p class="note">Aun no hay datos suficientes para mostrar la comparativa.</p>
-    } @else {
-      <div class="comparison-chart">
-        @for (point of monthlyComparison; track trackByMonthlyComparison($index, point)) {
-          <article class="comparison-item">
-            <div class="comparison-item__value">{{ monthlyComparisonTotalLabel(point) }}</div>
-            <div class="comparison-item__bar">
-              <div class="comparison-item__fill" [class.current]="point.isCurrent" [style.height.%]="point.barHeight"></div>
-            </div>
-            <div class="comparison-item__label" [class.current]="point.isCurrent">{{ point.label }}</div>
-          </article>
+    @if (budgetSettings.length > 0) {
+      <div class="budget-editor">
+        @for (item of budgetSettings; track item.name) {
+          <label class="budget-row">
+            <span>{{ item.name }}</span>
+            <input type="number" min="0" max="100" step="1" [(ngModel)]="item.percentage" />
+            <small>%</small>
+          </label>
+        }
+        <button type="button" class="secondary-button" (click)="saveBudgetSettings()">Guardar presupuesto</button>
+      </div>
+    }
+
+    @if (budgetPlan.length > 0) {
+      <ul class="history-list">
+        @for (item of budgetPlan; track item.category) {
+          <li>
+            <span>{{ item.category }}</span>
+            <strong>{{ item.type }}</strong>
+            <small>Planned {{ formatMoney(item.planned) }} · Spent {{ formatMoney(item.spent) }} · Remaining {{ formatMoney(item.remaining) }}</small>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (budgetAlerts.length > 0) {
+      <div class="budget-alerts">
+        @for (alert of budgetAlerts; track alert.category) {
+          <div class="alert-pill" [class.ok]="alert.status === 'ok'" [class.warning]="alert.status === 'warning'" [class.critical]="alert.status === 'critical'">
+            {{ alert.category }}: {{ alert.status === 'critical' ? 'Crítico' : alert.status === 'warning' ? 'Aviso' : 'OK' }}
+            <span>{{ formatMoney(alert.spent) }} / {{ formatMoney(alert.planned) }}</span>
+          </div>
         }
       </div>
     }
   </section>
 
-  <section class="card reveal-5">
-    <h2>Categorias: objetivo, gastado y restante</h2>
+  <section class="card">
+    <h2>Manual transaction</h2>
 
-    <div class="overview-grid">
-      @for (item of categoryOverview; track item.name) {
-        <article
-          class="overview-item overview-item--clickable"
-          [class.over-budget]="item.remaining < 0"
-          [class.selected]="isCategorySelected(item.name)"
-          (click)="selectCategory(item.name)"
-        >
-          <header>
-            <div class="overview-title">
-              <span class="overview-icon" [style.background]="item.color">{{ item.icon }}</span>
-              <div>
-                <h3>{{ item.name }}</h3>
-                <p>{{ formatPercent(item.percentage) }} del presupuesto</p>
-                <small class="type-badge">{{ categoryTypeLabel(item.type) }}</small>
-              </div>
-            </div>
-            <div class="mini-chart" [style.background]="categoryProgressStyle(item.color, item.spentPercent)">
-              <div class="mini-chart__center">{{ formatPercent(item.spentPercent) }}</div>
-            </div>
-          </header>
+    <form class="transaction-form" (ngSubmit)="submitTransaction()">
+      <label>
+        <span>Account</span>
+        <select name="accountId" [(ngModel)]="form.accountId" required>
+          @for (account of accounts; track account.id) {
+            <option [value]="account.id">{{ account.name }}</option>
+          }
+        </select>
+      </label>
 
-          <div class="subcategory-list">
-            @for (sub of item.subcategories; track sub) {
-              <span>{{ sub }}</span>
-            }
-          </div>
+      <label>
+        <span>Category</span>
+        <select name="categoryId" [(ngModel)]="form.categoryId" required>
+          @for (category of categories; track category.id) {
+            <option [value]="category.id">{{ category.name }}</option>
+          }
+        </select>
+      </label>
 
-          <div class="stats-grid">
-            <article>
-              <span>Objetivo</span>
-              <strong>{{ formatMoney(item.target) }}</strong>
-            </article>
-            <article>
-              <span>{{ spentLabelForCategoryType(item.type) }}</span>
-              <strong>{{ formatMoney(item.spent) }}</strong>
-            </article>
-            <article [class.alert]="item.remaining < 0">
-              <span>Restante</span>
-              <strong>{{ formatMoney(item.remaining) }}</strong>
-            </article>
-          </div>
-        </article>
-      }
-    </div>
+      <label>
+        <span>Type</span>
+        <select name="type" [(ngModel)]="form.type">
+          <option value="income">income</option>
+          <option value="expense">expense</option>
+        </select>
+      </label>
+
+      <label>
+        <span>Date</span>
+        <input type="date" name="date" [(ngModel)]="form.date" required />
+      </label>
+
+      <label>
+        <span>Amount</span>
+        <input type="number" name="amount" min="0.01" step="0.01" [(ngModel)]="form.amount" required />
+      </label>
+
+      <label class="full-width">
+        <span>Description</span>
+        <input type="text" name="description" [(ngModel)]="form.description" placeholder="Example: supermarket" />
+      </label>
+
+      <button type="submit" class="submit-button">Add transaction</button>
+    </form>
   </section>
 
-  <section class="card reveal-6 category-movements" [class.has-selection]="!!selectedCategoryName">
-    <h2>Movimientos por categoria</h2>
+  <section class="card">
+    <h2>Transactions</h2>
 
-    @if (!selectedCategoryName || !selectedCategoryOverview) {
-      <p class="note">Toca una tarjeta de categoria para ver sus movimientos del periodo.</p>
+    @if (sortedTransactions.length === 0) {
+      <p class="empty-state">No transactions yet.</p>
     } @else {
-      <header class="category-movements__header">
-        <div class="category-movements__title">
-          <span class="overview-icon" [style.background]="selectedCategoryOverview.color">{{ selectedCategoryOverview.icon }}</span>
-          <div>
-            <h3>{{ selectedCategoryOverview.name }}</h3>
-            <p>{{ categoryTypeLabel(selectedCategoryOverview.type) }}</p>
-          </div>
-        </div>
-        <button type="button" class="ghost" (click)="selectCategory(selectedCategoryName)">Limpiar</button>
-      </header>
-
-      @if (selectedCategoryExpenses.length === 0) {
-        <p class="note">No hay movimientos para esta categoria en el ciclo actual.</p>
-      } @else {
-        <ul class="expenses-list">
-          @for (expense of selectedCategoryExpenses; track trackByExpense($index, expense)) {
-            <li>
-              <div>
-                <strong>{{ expense.description || 'Sin descripcion' }}</strong>
-                <p>
-                  {{ expense.date | date:'dd/MM/yyyy' }}
-                  @if (expense.isFixed) {
-                    <span class="fixed-badge">Fijo</span>
-                  }
-                </p>
-              </div>
-              <div class="expense-right">
-                <strong>{{ formatMoney(expense.amount) }}</strong>
-                @if (!expense.isFixed) {
-                  <button type="button" class="ghost" (click)="deleteExpense(expense.id); $event.stopPropagation()">Borrar</button>
-                }
-              </div>
-            </li>
-          }
-        </ul>
-      }
+      <ul class="transaction-list">
+        @for (transaction of sortedTransactions; track transaction.id) {
+          <li class="transaction-item">
+            <div>
+              <strong>{{ transaction.description || 'Sin descripción' }}</strong>
+              <small>{{ getAccountName(transaction.accountId) }} · {{ getCategoryName(transaction.categoryId) }}</small>
+              <small>{{ formatDate(transaction.date) }}</small>
+            </div>
+            <div class="transaction-meta" [class.income]="transaction.type === 'income'" [class.expense]="transaction.type === 'expense'">
+              {{ transaction.type === 'income' ? '+' : '-' }}{{ formatMoney(transaction.amount) }}
+            </div>
+          </li>
+        }
+      </ul>
     }
   </section>
 </main>
-
-@if (isConfigOpen) {
-  <div class="modal-backdrop" (click)="closeConfig()">
-    <section class="modal card" (click)="$event.stopPropagation()">
-      <header class="modal-header">
-        <h2>Configuracion</h2>
-        <button type="button" class="ghost" (click)="closeConfig()">Cerrar</button>
-      </header>
-
-      <div class="config-tabs">
-        <button type="button" [class.active]="configTab === 'general'" (click)="setConfigTab('general')">General</button>
-        <button type="button" [class.active]="configTab === 'fixed'" (click)="setConfigTab('fixed')">Gastos fijos</button>
-      </div>
-
-      @if (configTab === 'general') {
-        <div class="grid two">
-          <label>
-            Nomina Jesus
-            <input type="number" min="0" step="0.01" [(ngModel)]="salaryJesus" (ngModelChange)="onSettingsChange()" />
-          </label>
-
-          <label>
-            Nomina Alba
-            <input type="number" min="0" step="0.01" [(ngModel)]="salaryAlba" (ngModelChange)="onSettingsChange()" />
-          </label>
-
-          <label class="full">
-            Dia de inicio del mes financiero
-            <input type="number" min="1" max="31" [(ngModel)]="monthStartDay" (ngModelChange)="onSettingsChange()" />
-          </label>
-        </div>
-
-        <div class="add-category-row">
-          <label>
-            Nueva categoria
-            <input type="text" name="newCategoryName" [(ngModel)]="newCategoryName" placeholder="Ejemplo: Salud" />
-          </label>
-          <label>
-            Tipo
-            <select name="newCategoryType" [(ngModel)]="newCategoryType">
-              <option value="spending">Gasto</option>
-              <option value="allocation">Aportacion</option>
-              <option value="reserve">Reserva</option>
-            </select>
-          </label>
-          <button type="button" class="ghost" (click)="addCategory()">Agregar categoria</button>
-        </div>
-
-        <p class="note">Puedes ajustar porcentajes y crear nuevas categorias cuando lo necesites.</p>
-
-        <div class="config-category-list">
-          @for (category of categories; track trackByCategory($index, category)) {
-            <article class="config-category-item">
-              <div>
-                <strong>{{ category.name }}</strong>
-                <p>
-                  Gastado {{ formatMoney(spentFor(category.name)) }}
-                  de {{ formatMoney(budgetFor(category.name)) }}
-                </p>
-              </div>
-              <label class="percent-input">
-                <span>%</span>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  [(ngModel)]="category.percentage"
-                  (ngModelChange)="onSettingsChange()"
-                />
-              </label>
-              <label class="type-input">
-                <span>Tipo</span>
-                <select [(ngModel)]="category.type" (ngModelChange)="onSettingsChange()">
-                  <option value="spending">Gasto</option>
-                  <option value="allocation">Aportacion</option>
-                  <option value="reserve">Reserva</option>
-                </select>
-              </label>
-            </article>
-          }
-        </div>
-
-        @if (!isPercentageValid) {
-          <p class="note warning">La suma debe ser 100% para cuadrar el objetivo mensual.</p>
-        }
-      } @else {
-        <h3>Gastos fijos recurrentes</h3>
-
-        <form class="grid two" (ngSubmit)="addFixedExpense()">
-          <label>
-            Concepto
-            <input type="text" name="fixedExpenseName" [(ngModel)]="fixedExpenseName" placeholder="Ejemplo: Seguro coche" required />
-          </label>
-
-          <label>
-            Categoria
-            <select name="fixedExpenseCategory" [(ngModel)]="fixedExpenseCategory" required>
-              @for (category of categories; track trackByCategory($index, category)) {
-                <option [value]="category.name">{{ category.name }}</option>
-              }
-            </select>
-          </label>
-
-          <label>
-            Importe mensual
-            <input type="number" name="fixedExpenseAmount" min="0.01" step="0.01" [(ngModel)]="fixedExpenseAmount" required />
-          </label>
-
-          <label>
-            Primer cobro
-            <input type="date" name="fixedExpenseStartDate" [(ngModel)]="fixedExpenseStartDate" required />
-          </label>
-
-          <label>
-            Dia de cobro cada mes
-            <input type="number" name="fixedExpenseBillingDay" min="1" max="31" [(ngModel)]="fixedExpenseBillingDay" required />
-          </label>
-
-          <label>
-            Duracion
-            <select name="fixedExpenseDurationType" [(ngModel)]="fixedExpenseDurationType">
-              <option value="indefinite">Indefinida (hasta desactivar)</option>
-              <option value="finite">Finita (numero de meses)</option>
-            </select>
-          </label>
-
-          @if (fixedExpenseDurationType === 'finite') {
-            <label>
-              Meses
-              <input type="number" name="fixedExpenseDurationMonths" min="1" max="360" [(ngModel)]="fixedExpenseDurationMonths" required />
-            </label>
-          }
-
-          <button class="full" type="submit">Agregar gasto fijo</button>
-        </form>
-
-        @if (fixedExpenses.length === 0) {
-          <p class="note">Todavia no hay gastos fijos configurados.</p>
-        } @else {
-          <ul class="fixed-expenses-list">
-            @for (expense of fixedExpenses; track trackByFixedExpense($index, expense)) {
-              <li [class.inactive]="!expense.isActive">
-                <div>
-                  <strong>{{ expense.name }}</strong>
-                  <p>{{ expense.category }} - {{ formatMoney(expense.amount) }} / mes</p>
-                  <small>
-                    Inicio: {{ expense.startDate | date:'dd/MM/yyyy' }} - Cobro dia {{ expense.billingDay }} - {{ fixedExpenseDurationLabel(expense) }}
-                  </small>
-                </div>
-                <div class="expense-right">
-                  <button type="button" class="ghost" (click)="toggleFixedExpense(expense.id)">
-                    {{ expense.isActive ? 'Desactivar' : 'Activar' }}
-                  </button>
-                  <button type="button" class="ghost" (click)="deleteFixedExpense(expense.id)">Eliminar</button>
-                </div>
-              </li>
-            }
-          </ul>
-        }
-      }
-    </section>
-  </div>
-}
