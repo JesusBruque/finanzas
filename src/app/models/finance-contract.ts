@@ -26,6 +26,7 @@ export interface FinanceTransaction {
   description: string;
   type: FinanceTransactionType;
   source: 'manual' | 'bank' | 'n8n';
+  externalId?: string;
   createdAt: string;
 }
 
@@ -51,16 +52,20 @@ export interface CreateTransactionRequest {
   description: string;
   type: FinanceTransactionType;
   source?: 'manual' | 'bank' | 'n8n';
+  externalId?: string;
 }
 
 export interface BankSyncResponse {
-  status: 'queued';
+  id: string;
+  status: 'queued' | 'running' | 'error';
   provider: string;
+  syncAt: string;
   message: string;
 }
 
 export interface TransactionsImportResponse {
   imported: number;
+  skipped?: number;
   source: string;
 }
 

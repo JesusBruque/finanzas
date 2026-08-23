@@ -46,6 +46,7 @@ export class AppComponent implements OnInit {
   isLoading = false;
   errorMessage = '';
   syncMessage = '';
+  latestSessionId: string | null = null;
 
   form = {
     accountId: '',
@@ -61,6 +62,35 @@ export class AppComponent implements OnInit {
     void this.loadDashboard();
     void this.loadSyncHistory();
     void this.loadBudgetSettings();
+    this.loadBankSessionStatus();
+  }
+
+  loadBankSessionStatus(): void {
+    this.financeApi.getEnableBankingSessionStatus().subscribe({
+      next: (status) => {
+        this.latestSessionId = status.latestSessionId;
+      },
+      error: () => {
+        this.latestSessionId = null;
+      },
+    });
+  }
+
+  connectBank(): void {
+    this.financeApi.getEnableBankingConnectUrl().subscribe({
+      next: (response) => {
+        if (!response.configured || !response.authUrl) {
+          this.syncMessage = response.error ?? 'No se pudo generar el enlace de conexión bancaria.';
+          return;
+        }
+
+        this.syncMessage = 'Abriendo conexión segura con tu banco...';
+        window.location.href = response.authUrl;
+      },
+      error: () => {
+        this.syncMessage = 'No se pudo iniciar la conexión con Enable Banking.';
+      },
+    });
   }
 
   loadBudgetSettings(): void {
@@ -178,6 +208,11 @@ export class AppComponent implements OnInit {
   }
 
   triggerBankSync(): void {
+    if (!this.latestSessionId) {
+      this.syncMessage = 'Conecta primero tu banco real para importar movimientos.';
+      return;
+    }
+
     this.financeApi.triggerBankSync({ provider: 'open-banking' }).subscribe({
       next: (response) => {
         this.syncMessage = `${response.message} (${response.provider})`;
@@ -190,11 +225,28 @@ export class AppComponent implements OnInit {
           },
           ...this.syncHistory,
         ];
+        this.pollSyncResults();
       },
       error: () => {
         this.syncMessage = 'No se pudo contactar con la API de sincronización.';
       },
     });
+  }
+
+  private pollSyncResults(): void {
+    let attempts = 0;
+    const maxAttempts = 6;
+    const intervalMs = 5000;
+
+    const timer = setInterval(() => {
+      attempts += 1;
+      void this.loadDashboard();
+      this.loadSyncHistory();
+
+      if (attempts >= maxAttempts) {
+        clearInterval(timer);
+      }
+    }, intervalMs);
   }
 
   importSampleTransactions(): void {

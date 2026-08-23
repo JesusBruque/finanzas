@@ -73,6 +73,14 @@ export class FinanceApiService {
     return this.http.post<BankSyncResponse>(`${this.baseUrl}/bank-sync`, payload);
   }
 
+  getEnableBankingConnectUrl(): Observable<{ configured: boolean; authUrl?: string; error?: string }> {
+    return this.http.get<{ configured: boolean; authUrl?: string; error?: string }>(`${this.baseUrl}/enablebanking/connect-url`);
+  }
+
+  getEnableBankingSessionStatus(): Observable<{ latestSessionId: string | null }> {
+    return this.http.get<{ latestSessionId: string | null }>(`${this.baseUrl}/enablebanking/session-status`);
+  }
+
   importTransactions(payload: { source?: string; transactions?: CreateTransactionRequest[] } = {}): Observable<TransactionsImportResponse> {
     return this.http.post<TransactionsImportResponse>(`${this.baseUrl}/transactions/import`, payload);
   }
@@ -82,10 +90,6 @@ export class FinanceApiService {
   }
 
   private resolveApiOrigin(): string {
-    if (typeof window !== 'undefined' && window.location.hostname === 'localhost') {
-      return 'http://localhost:3000';
-    }
-
     return 'https://finanzas-back-yzbs.onrender.com';
   }
 }

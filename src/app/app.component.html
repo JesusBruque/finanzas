@@ -55,9 +55,14 @@
     <h2>Open Banking</h2>
 
     <div class="sync-toolbar">
+      <button type="button" class="secondary-button" (click)="connectBank()">Conectar banco real</button>
       <button type="button" class="secondary-button" (click)="triggerBankSync()">Sincronizar banco</button>
       <button type="button" class="secondary-button alt" (click)="importSampleTransactions()">Importar ejemplo</button>
     </div>
+
+    <p class="sync-message">
+      {{ latestSessionId ? 'Sesion bancaria vinculada: ' + latestSessionId : 'No hay sesion bancaria vinculada todavia.' }}
+    </p>
 
     @if (syncMessage) {
       <p class="sync-message">{{ syncMessage }}</p>
