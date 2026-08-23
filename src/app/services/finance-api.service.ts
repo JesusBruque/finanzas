@@ -22,7 +22,9 @@ import {
 })
 export class FinanceApiService {
   private readonly http = inject(HttpClient);
-  private readonly baseUrl = '/api';
+  private readonly apiOrigin = this.resolveApiOrigin();
+  private readonly baseUrl = `${this.apiOrigin}/api`;
+  private readonly financeBaseUrl = `${this.apiOrigin}/finance`;
 
   getAccounts(): Observable<FinanceAccount[]> {
     return this.http.get<FinanceAccount[]>(`${this.baseUrl}/accounts`);
@@ -52,7 +54,7 @@ export class FinanceApiService {
   }
 
   getFinanceBootstrap(): Observable<{ settings: { categories: BudgetSettingItem[] } }> {
-    return this.http.get<{ settings: { categories: BudgetSettingItem[] } }>('/finance/bootstrap');
+    return this.http.get<{ settings: { categories: BudgetSettingItem[] } }>(`${this.financeBaseUrl}/bootstrap`);
   }
 
   getBudgetPlan(): Observable<BudgetPlanItem[]> {
@@ -64,7 +66,7 @@ export class FinanceApiService {
   }
 
   updateBudgetSettings(payload: { salaryJesus: number; salaryAlba: number; monthStartDay: number; categories: BudgetSettingItem[] }): Observable<{ categories: BudgetSettingItem[] }> {
-    return this.http.put<{ categories: BudgetSettingItem[] }>('/finance/settings', payload);
+    return this.http.put<{ categories: BudgetSettingItem[] }>(`${this.financeBaseUrl}/settings`, payload);
   }
 
   triggerBankSync(payload: { provider?: string } = {}): Observable<BankSyncResponse> {
@@ -77,5 +79,13 @@ export class FinanceApiService {
 
   getSyncHistory(): Observable<SyncHistoryItem[]> {
     return this.http.get<SyncHistoryItem[]>(`${this.baseUrl}/sync-history`);
+  }
+
+  private resolveApiOrigin(): string {
+    if (typeof window !== 'undefined' && window.location.hostname === 'localhost') {
+      return 'http://localhost:3000';
+    }
+
+    return 'https://finanzas-back-yzbs.onrender.com';
   }
 }
