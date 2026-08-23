@@ -7,6 +7,7 @@ import {
   BudgetSettingItem,
   CreateTransactionRequest,
   DashboardSummary,
+  EnableBankingConnection,
   FinanceAccount,
   FinanceCategory,
   FinanceTransaction,
@@ -43,10 +44,12 @@ export class AppComponent implements OnInit {
   budgetSettings: BudgetSettingItem[] = [];
   selectedMonth = this.currentMonthIso();
   selectedCategoryId = 'all';
+  selectedAccountId = 'all';
   isLoading = false;
   errorMessage = '';
   syncMessage = '';
-  latestSessionId: string | null = null;
+  bankConnections: EnableBankingConnection[] = [];
+  connectingBankKey: string | null = null;
 
   form = {
     accountId: '',
@@ -62,24 +65,27 @@ export class AppComponent implements OnInit {
     void this.loadDashboard();
     void this.loadSyncHistory();
     void this.loadBudgetSettings();
-    this.loadBankSessionStatus();
+    this.loadBankConnections();
+    this.consumeBankConnectedRedirect();
   }
 
-  loadBankSessionStatus(): void {
-    this.financeApi.getEnableBankingSessionStatus().subscribe({
-      next: (status) => {
-        this.latestSessionId = status.latestSessionId;
+  loadBankConnections(): void {
+    this.financeApi.getEnableBankingConnections().subscribe({
+      next: (connections) => {
+        this.bankConnections = connections;
       },
       error: () => {
-        this.latestSessionId = null;
+        this.bankConnections = [];
       },
     });
   }
 
-  connectBank(): void {
-    this.financeApi.getEnableBankingConnectUrl().subscribe({
+  connectBank(bankKey: string): void {
+    this.connectingBankKey = bankKey;
+    this.financeApi.getEnableBankingConnectUrl(bankKey).subscribe({
       next: (response) => {
         if (!response.configured || !response.authUrl) {
+          this.connectingBankKey = null;
           this.syncMessage = response.error ?? 'No se pudo generar el enlace de conexión bancaria.';
           return;
         }
@@ -88,9 +94,46 @@ export class AppComponent implements OnInit {
         window.location.href = response.authUrl;
       },
       error: () => {
+        this.connectingBankKey = null;
         this.syncMessage = 'No se pudo iniciar la conexión con Enable Banking.';
       },
     });
+  }
+
+  get connectedBanksCount(): number {
+    return this.bankConnections.filter((connection) => connection.connected).length;
+  }
+
+  bankStatusLabel(connection: EnableBankingConnection): string {
+    switch (connection.status) {
+      case 'connected':
+        return 'Conectado';
+      case 'pending':
+        return 'Conectando…';
+      case 'error':
+        return 'Error, reintenta';
+      default:
+        return 'No conectado';
+    }
+  }
+
+  private consumeBankConnectedRedirect(): void {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('bank_connected');
+    if (!result) {
+      return;
+    }
+
+    const bankKey = params.get('bank');
+    this.syncMessage = result === 'success'
+      ? `Banco${bankKey ? ` ${bankKey}` : ''} conectado correctamente.`
+      : 'No se pudo completar la conexión con el banco. Inténtalo de nuevo.';
+
+    params.delete('bank_connected');
+    params.delete('bank');
+    const query = params.toString();
+    const cleanUrl = `${window.location.pathname}${query ? `?${query}` : ''}`;
+    window.history.replaceState({}, '', cleanUrl);
   }
 
   loadBudgetSettings(): void {
@@ -208,23 +251,15 @@ export class AppComponent implements OnInit {
   }
 
   triggerBankSync(): void {
-    if (!this.latestSessionId) {
-      this.syncMessage = 'Conecta primero tu banco real para importar movimientos.';
+    if (this.connectedBanksCount === 0) {
+      this.syncMessage = 'Conecta al menos un banco real para importar movimientos.';
       return;
     }
 
-    this.financeApi.triggerBankSync({ provider: 'open-banking' }).subscribe({
+    this.financeApi.triggerBankSync().subscribe({
       next: (response) => {
-        this.syncMessage = `${response.message} (${response.provider})`;
-        this.syncHistory = [
-          {
-            id: `sync_${Date.now()}`,
-            provider: response.provider,
-            status: response.status,
-            syncAt: new Date().toISOString(),
-          },
-          ...this.syncHistory,
-        ];
+        this.syncMessage = response.message;
+        this.loadSyncHistory();
         this.pollSyncResults();
       },
       error: () => {
@@ -242,35 +277,12 @@ export class AppComponent implements OnInit {
       attempts += 1;
       void this.loadDashboard();
       this.loadSyncHistory();
+      this.loadBankConnections();
 
       if (attempts >= maxAttempts) {
         clearInterval(timer);
       }
     }, intervalMs);
-  }
-
-  importSampleTransactions(): void {
-    const sampleTransactions: CreateTransactionRequest[] = [
-      {
-        accountId: this.accounts[0]?.id ?? 'acc_default',
-        categoryId: this.categories[0]?.id ?? 'cat_food',
-        date: this.todayIso(),
-        amount: 48.9,
-        description: 'Importación Open Banking',
-        type: 'expense',
-        source: 'n8n',
-      },
-    ];
-
-    this.financeApi.importTransactions({ source: 'n8n', transactions: sampleTransactions }).subscribe({
-      next: (response) => {
-        this.syncMessage = `Importadas ${response.imported} transacciones desde ${response.source}.`;
-        this.loadSyncHistory();
-      },
-      error: () => {
-        this.syncMessage = 'No se pudo importar la muestra de transacciones.';
-      },
-    });
   }
 
   submitTransaction(): void {
@@ -322,11 +334,28 @@ export class AppComponent implements OnInit {
   }
 
   get sortedTransactions(): FinanceTransaction[] {
-    const filtered = this.selectedCategoryId && this.selectedCategoryId !== 'all'
+    const byCategory = this.selectedCategoryId && this.selectedCategoryId !== 'all'
       ? this.transactions.filter((transaction) => transaction.categoryId === this.selectedCategoryId)
       : this.transactions;
 
-    return [...filtered.filter((transaction) => transaction.date.startsWith(this.selectedMonth))].sort((a, b) => b.date.localeCompare(a.date));
+    const byAccount = this.selectedAccountId && this.selectedAccountId !== 'all'
+      ? byCategory.filter((transaction) => transaction.accountId === this.selectedAccountId)
+      : byCategory;
+
+    return [...byAccount.filter((transaction) => transaction.date.startsWith(this.selectedMonth))].sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  get groupedAccounts(): Array<{ bankName: string; accounts: FinanceAccount[] }> {
+    const groups = new Map<string, FinanceAccount[]>();
+
+    for (const account of this.accounts) {
+      const label = account.bankName ?? 'Cuentas manuales';
+      const list = groups.get(label) ?? [];
+      list.push(account);
+      groups.set(label, list);
+    }
+
+    return [...groups.entries()].map(([bankName, accountList]) => ({ bankName, accounts: accountList }));
   }
 
   onFiltersChanged(): void {

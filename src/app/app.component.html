@@ -48,21 +48,63 @@
           }
         </select>
       </label>
+      <label>
+        <span>Cuenta</span>
+        <select [(ngModel)]="selectedAccountId" (ngModelChange)="onFiltersChanged()">
+          <option value="all">Todas</option>
+          @for (account of accounts; track account.id) {
+            <option [value]="account.id">{{ account.name }}</option>
+          }
+        </select>
+      </label>
     </div>
   </section>
 
   <section class="card">
-    <h2>Open Banking</h2>
+    <h2>Bancos conectados</h2>
+    <p class="section-hint">Conecta cada banco una vez. n8n sincroniza los movimientos automáticamente una vez al día; también puedes forzarlo ahora.</p>
 
-    <div class="sync-toolbar">
-      <button type="button" class="secondary-button" (click)="connectBank()">Conectar banco real</button>
-      <button type="button" class="secondary-button" (click)="triggerBankSync()">Sincronizar banco</button>
-      <button type="button" class="secondary-button alt" (click)="importSampleTransactions()">Importar ejemplo</button>
+    <div class="bank-grid">
+      @for (connection of bankConnections; track connection.bankKey) {
+        <article class="bank-card" [class.connected]="connection.status === 'connected'" [class.error]="connection.status === 'error'">
+          <div class="bank-card__header">
+            <strong>{{ connection.bankName }}</strong>
+            <span class="bank-status" [class.connected]="connection.status === 'connected'" [class.pending]="connection.status === 'pending'" [class.error]="connection.status === 'error'">
+              {{ bankStatusLabel(connection) }}
+            </span>
+          </div>
+
+          @if (connection.status === 'connected') {
+            <small>{{ connection.accountCount ?? 0 }} cuenta(s) detectada(s)</small>
+            @if (connection.lastSyncAt) {
+              <small>
+                Última sync: {{ connection.lastSyncAt | date: 'short' }}
+                · {{ connection.lastSyncStatus === 'success' ? (connection.lastSyncImported ?? 0) + ' nuevos' : 'error' }}
+              </small>
+            } @else {
+              <small>Todavía sin sincronizar</small>
+            }
+          } @else if (connection.status === 'error') {
+            <small>{{ connection.lastExchangeError ?? 'No se pudo conectar' }}</small>
+          } @else {
+            <small>Sin conectar todavía</small>
+          }
+
+          <button
+            type="button"
+            class="secondary-button"
+            [disabled]="connectingBankKey === connection.bankKey"
+            (click)="connectBank(connection.bankKey)"
+          >
+            {{ connection.status === 'connected' ? 'Reconectar' : 'Conectar' }}
+          </button>
+        </article>
+      }
     </div>
 
-    <p class="sync-message">
-      {{ latestSessionId ? 'Sesion bancaria vinculada: ' + latestSessionId : 'No hay sesion bancaria vinculada todavia.' }}
-    </p>
+    <div class="sync-toolbar">
+      <button type="button" class="secondary-button" (click)="triggerBankSync()">Sincronizar ahora</button>
+    </div>
 
     @if (syncMessage) {
       <p class="sync-message">{{ syncMessage }}</p>
@@ -78,6 +120,31 @@
           </li>
         }
       </ul>
+    }
+  </section>
+
+  <section class="card">
+    <h2>Cuentas</h2>
+
+    @if (accounts.length === 0) {
+      <p class="empty-state">Todavía no hay cuentas.</p>
+    } @else {
+      <div class="account-groups">
+        @for (group of groupedAccounts; track group.bankName) {
+          <div class="account-group">
+            <h3>{{ group.bankName }}</h3>
+            <ul class="history-list">
+              @for (account of group.accounts; track account.id) {
+                <li>
+                  <span>{{ account.name }}</span>
+                  <strong>{{ formatMoney(account.balance) }}</strong>
+                  <small>{{ account.currency }}</small>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+      </div>
     }
   </section>
 

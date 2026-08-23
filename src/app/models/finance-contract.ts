@@ -8,6 +8,9 @@ export interface FinanceAccount {
   balance: number;
   currency: string;
   createdAt: string;
+  bankKey?: string;
+  bankName?: string;
+  externalAccountId?: string;
 }
 
 export interface FinanceCategory {
@@ -56,11 +59,35 @@ export interface CreateTransactionRequest {
 }
 
 export interface BankSyncResponse {
-  id: string;
-  status: 'queued' | 'running' | 'error';
-  provider: string;
+  status: 'running' | 'error';
   syncAt: string;
   message: string;
+  banks: string[];
+}
+
+export type EnableBankingConnectionStatus = 'not_connected' | 'pending' | 'connected' | 'error';
+
+export interface EnableBankingConnection {
+  bankKey: string;
+  bankName: string;
+  status: EnableBankingConnectionStatus;
+  connected: boolean;
+  sessionCreatedAt: string | null;
+  lastSyncAt: string | null;
+  lastSyncStatus: 'success' | 'error' | null;
+  lastSyncImported: number | null;
+  lastSyncSkipped: number | null;
+  lastSyncError: string | null;
+  accountCount: number | null;
+  lastExchangeError: string | null;
+}
+
+export interface EnableBankingConnectUrlResponse {
+  configured: boolean;
+  authUrl?: string;
+  error?: string;
+  bankKey?: string;
+  bank?: string;
 }
 
 export interface TransactionsImportResponse {

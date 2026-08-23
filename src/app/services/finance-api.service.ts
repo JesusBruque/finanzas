@@ -10,6 +10,8 @@ import {
   CreateAccountRequest,
   CreateTransactionRequest,
   DashboardSummary,
+  EnableBankingConnectUrlResponse,
+  EnableBankingConnection,
   FinanceAccount,
   FinanceCategory,
   FinanceTransaction,
@@ -69,16 +71,18 @@ export class FinanceApiService {
     return this.http.put<{ categories: BudgetSettingItem[] }>(`${this.financeBaseUrl}/settings`, payload);
   }
 
-  triggerBankSync(payload: { provider?: string } = {}): Observable<BankSyncResponse> {
-    return this.http.post<BankSyncResponse>(`${this.baseUrl}/bank-sync`, payload);
+  triggerBankSync(): Observable<BankSyncResponse> {
+    return this.http.post<BankSyncResponse>(`${this.baseUrl}/bank-sync`, {});
   }
 
-  getEnableBankingConnectUrl(): Observable<{ configured: boolean; authUrl?: string; error?: string }> {
-    return this.http.get<{ configured: boolean; authUrl?: string; error?: string }>(`${this.baseUrl}/enablebanking/connect-url`);
+  getEnableBankingConnections(): Observable<EnableBankingConnection[]> {
+    return this.http.get<EnableBankingConnection[]>(`${this.baseUrl}/enablebanking/connections`);
   }
 
-  getEnableBankingSessionStatus(): Observable<{ latestSessionId: string | null }> {
-    return this.http.get<{ latestSessionId: string | null }>(`${this.baseUrl}/enablebanking/session-status`);
+  getEnableBankingConnectUrl(bankKey: string): Observable<EnableBankingConnectUrlResponse> {
+    return this.http.get<EnableBankingConnectUrlResponse>(`${this.baseUrl}/enablebanking/connect-url`, {
+      params: { bank: bankKey },
+    });
   }
 
   importTransactions(payload: { source?: string; transactions?: CreateTransactionRequest[] } = {}): Observable<TransactionsImportResponse> {
