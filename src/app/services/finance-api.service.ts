@@ -15,8 +15,6 @@ import {
   FinanceAccount,
   FinanceCategory,
   FinanceTransaction,
-  SyncHistoryItem,
-  TransactionsImportResponse,
 } from '../models/finance-contract';
 
 @Injectable({
@@ -83,14 +81,6 @@ export class FinanceApiService {
     return this.http.get<EnableBankingConnectUrlResponse>(`${this.baseUrl}/enablebanking/connect-url`, {
       params: { bank: bankKey },
     });
-  }
-
-  importTransactions(payload: { source?: string; transactions?: CreateTransactionRequest[] } = {}): Observable<TransactionsImportResponse> {
-    return this.http.post<TransactionsImportResponse>(`${this.baseUrl}/transactions/import`, payload);
-  }
-
-  getSyncHistory(): Observable<SyncHistoryItem[]> {
-    return this.http.get<SyncHistoryItem[]>(`${this.baseUrl}/sync-history`);
   }
 
   private resolveApiOrigin(): string {

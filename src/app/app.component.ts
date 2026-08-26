@@ -12,7 +12,6 @@ import {
   FinanceCategory,
   FinanceTransaction,
   FinanceTransactionType,
-  SyncHistoryItem,
 } from './models/finance-contract';
 import { FinanceApiService } from './services/finance-api.service';
 
@@ -38,7 +37,6 @@ export class AppComponent implements OnInit {
   accounts: FinanceAccount[] = [];
   categories: FinanceCategory[] = [];
   transactions: FinanceTransaction[] = [];
-  syncHistory: SyncHistoryItem[] = [];
   budgetPlan: BudgetPlanItem[] = [];
   budgetAlerts: Array<{ category: string; status: 'ok' | 'warning' | 'critical'; spent: number; planned: number; remaining: number }> = [];
   budgetSettings: BudgetSettingItem[] = [];
@@ -63,7 +61,6 @@ export class AppComponent implements OnInit {
 
   ngOnInit(): void {
     void this.loadDashboard();
-    void this.loadSyncHistory();
     void this.loadBudgetSettings();
     this.loadBankConnections();
     this.consumeBankConnectedRedirect();
@@ -239,17 +236,6 @@ export class AppComponent implements OnInit {
     }
   }
 
-  loadSyncHistory(): void {
-    this.financeApi.getSyncHistory().subscribe({
-      next: (history) => {
-        this.syncHistory = history.length > 0 ? history : this.defaultSyncHistory();
-      },
-      error: () => {
-        this.syncHistory = this.defaultSyncHistory();
-      },
-    });
-  }
-
   triggerBankSync(): void {
     if (this.connectedBanksCount === 0) {
       this.syncMessage = 'Conecta al menos un banco real para importar movimientos.';
@@ -259,7 +245,6 @@ export class AppComponent implements OnInit {
     this.financeApi.triggerBankSync().subscribe({
       next: (response) => {
         this.syncMessage = response.message;
-        this.loadSyncHistory();
         this.pollSyncResults();
       },
       error: () => {
@@ -276,7 +261,6 @@ export class AppComponent implements OnInit {
     const timer = setInterval(() => {
       attempts += 1;
       void this.loadDashboard();
-      this.loadSyncHistory();
       this.loadBankConnections();
 
       if (attempts >= maxAttempts) {
@@ -424,17 +408,6 @@ export class AppComponent implements OnInit {
       type: 'expense',
       source: 'manual',
     };
-  }
-
-  private defaultSyncHistory(): SyncHistoryItem[] {
-    return [
-      {
-        id: 'sync_default_1',
-        provider: 'open-banking',
-        status: 'success',
-        syncAt: new Date().toISOString(),
-      },
-    ];
   }
 
   private defaultBudgetPlan(): BudgetPlanItem[] {

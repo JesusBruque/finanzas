@@ -90,19 +90,6 @@ export interface EnableBankingConnectUrlResponse {
   bank?: string;
 }
 
-export interface TransactionsImportResponse {
-  imported: number;
-  skipped?: number;
-  source: string;
-}
-
-export interface SyncHistoryItem {
-  id: string;
-  provider: string;
-  status: string;
-  syncAt: string;
-}
-
 export interface BudgetPlanItem {
   category: string;
   type: 'income' | 'expense';
