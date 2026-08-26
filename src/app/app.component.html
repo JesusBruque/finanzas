@@ -81,6 +81,9 @@
                 Última sync: {{ connection.lastSyncAt | date: 'short' }}
                 · {{ connection.lastSyncStatus === 'success' ? (connection.lastSyncImported ?? 0) + ' nuevos' : 'error' }}
               </small>
+              @if (connection.lastSyncStatus === 'error' && connection.lastSyncError) {
+                <small class="bank-card__error">{{ connection.lastSyncError }}</small>
+              }
             } @else {
               <small>Todavía sin sincronizar</small>
             }
